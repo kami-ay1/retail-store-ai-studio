@@ -5,6 +5,9 @@ import { agentRunSchema, assetSchema, generationSchema, integrationSchema, produ
 import { requestApi } from './api.ts'
 import { notice } from './notifications.ts'
 
+/** 素材库图片拖动时携带的素材编号，上传框据此直接选用已有图片而不重复上传。 */
+export const assetDragType = 'application/x-dianda-asset'
+
 /** 商家工作台共享状态，账号切换时使旧查询与事件失效。 */
 export const useWorkspace = defineStore('workspace', () => {
   const session = ref<MerchantSession | null>(null)
@@ -14,6 +17,8 @@ export const useWorkspace = defineStore('workspace', () => {
   const view = ref<'studio' | 'catalog' | 'library' | 'history' | 'settings'>('studio')
   const adoptedPlanId = ref<string | null>(null)
   const connected = ref(false)
+  /** 正在拖动的素材库图片编号，为空时页面不接管拖放。 */
+  const draggingAssetId = ref<string | null>(null)
   const activeGenerationId = ref<string | null>(null)
   const draft = reactive<{ productId: string; modelAssetId: string | null; productAssetId: string | null; scene: string; style: string; instructions: string }>({ productId: '', modelAssetId: null, productAssetId: null, scene: '自然光的日常通勤场景', style: '简洁真实的电商摄影', instructions: '' })
   let scope = 0
@@ -108,5 +113,5 @@ export const useWorkspace = defineStore('workspace', () => {
     view.value = 'studio'
   }
 
-  return { session, products, assets, generations, agentRuns, integration, searchStatus, view, adoptedPlanId, connected, activeGenerationId, draft, load, refreshSearchStatus, authenticate, restore, logout, selectProduct, adoptPlan }
+  return { session, products, assets, generations, agentRuns, integration, searchStatus, view, adoptedPlanId, connected, activeGenerationId, draggingAssetId, draft, load, refreshSearchStatus, authenticate, restore, logout, selectProduct, adoptPlan }
 })

@@ -4,7 +4,7 @@ import { ArrowRight, Check, CircleHelp, Clock3, Images, LayoutGrid, LogOut, Pack
 import { sessionSchema } from '../../shared/contracts.ts'
 import { requestApi } from './api.ts'
 import { notice } from './notifications.ts'
-import { useWorkspace } from './workspace.ts'
+import { assetDragType, useWorkspace } from './workspace.ts'
 import StudioView from './components/StudioView.vue'
 import CatalogView from './components/CatalogView.vue'
 import LibraryView from './components/LibraryView.vue'
@@ -20,7 +20,21 @@ async function authenticate() {
   auth.password = ''
   await workspace.authenticate(session)
 }
-onMounted(async () => { await workspace.restore().finally(() => { loaded.value = true }) })
+/** 拖动素材库图片时，在导航项上停留片刻才切换页面，快速划过不切换。 */
+let navSwitch: ReturnType<typeof setTimeout> | undefined
+const dragNav = (id: typeof workspace.view) => { clearTimeout(navSwitch); if (workspace.draggingAssetId) navSwitch = setTimeout(() => { workspace.view = id }, 400) }
+const leaveNav = () => clearTimeout(navSwitch)
+onMounted(async () => {
+  // 拖动素材库图片期间，落在上传框以外的位置不跳转页面；松手、按 Esc 或换成其它拖动时清除状态。
+  const guard = (event: DragEvent) => {
+    if (!workspace.draggingAssetId) return
+    if (event.type !== 'dragover' || !Array.from(event.dataTransfer?.types ?? []).includes(assetDragType)) { workspace.draggingAssetId = null; clearTimeout(navSwitch) }
+    event.preventDefault()
+  }
+  for (const type of ['dragover', 'drop', 'dragend'] as const) window.addEventListener(type, guard)
+  window.addEventListener('keydown', event => { if (event.key === 'Escape') workspace.draggingAssetId = null })
+  await workspace.restore().finally(() => { loaded.value = true })
+})
 </script>
 
 <template>
@@ -47,7 +61,7 @@ onMounted(async () => { await workspace.restore().finally(() => { loaded.value =
   <div v-else class="app-shell">
     <aside class="sidebar">
       <div class="wordmark">DIANDA<span>店搭 AI</span></div><div class="sidebar-section-label">门店创作空间</div>
-      <nav aria-label="工作台导航"><button v-for="item in nav" :key="item.id" :class="['nav-item', { active: workspace.view === item.id }]" @click="() => { if (item.id === 'studio' || item.id === 'catalog' || item.id === 'library' || item.id === 'history' || item.id === 'settings') workspace.view = item.id }"><component :is="item.icon" :size="18" :stroke-width="1.5" /><span>{{ item.label }}</span><small v-if="counts[item.id as keyof typeof counts] !== null">{{ counts[item.id as keyof typeof counts] }}</small></button></nav>
+      <nav aria-label="工作台导航"><button v-for="item in nav" :key="item.id" :class="['nav-item', { active: workspace.view === item.id }]" @dragenter="dragNav(item.id)" @dragleave="leaveNav()" @click="() => { if (item.id === 'studio' || item.id === 'catalog' || item.id === 'library' || item.id === 'history' || item.id === 'settings') workspace.view = item.id }"><component :is="item.icon" :size="18" :stroke-width="1.5" /><span>{{ item.label }}</span><small v-if="counts[item.id as keyof typeof counts] !== null">{{ counts[item.id as keyof typeof counts] }}</small></button></nav>
       <div class="sidebar-note"><Sparkles :size="19" :stroke-width="1.2" /><p>商品搭配 × 门店营销</p><span>为上新与社群营销准备素材。</span></div>
       <div class="sidebar-bottom"><span>DIANDA RETAIL STUDIO</span><small>为门店好货，创造新的表达。</small></div>
     </aside>
