@@ -71,7 +71,8 @@ export function createApp(database: DatabaseSync, directory: string, productSear
     const asset = getAsset(database, response.locals.merchant.merchantId, z.uuid().parse(request.params.id))
     response.type(asset.mime)
     if (request.query.download === '1') response.attachment(`dianda-${asset.id}.${asset.mime.split('/')[1]}`)
-    response.sendFile(resolve(directory, 'uploads', asset.filename))
+    // 以根目录加相对路径发送：默认数据目录 .data 带点前缀，绝对路径会被当作隐藏文件而返回 404。
+    response.sendFile(asset.filename, { root: resolve(directory, 'uploads') })
   })
   app.get('/api/generations', (_request, response) => { response.json(listGenerations(database, response.locals.merchant.merchantId)) })
   app.get('/api/generations/:id', (request, response) => { response.json(getGeneration(database, response.locals.merchant.merchantId, z.uuid().parse(request.params.id))) })
