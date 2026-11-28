@@ -1,4 +1,4 @@
-param()
+﻿param()
 
 $ErrorActionPreference = "Stop"
 $qdrantRoot = Join-Path "$PSScriptRoot" ".data/qdrant"

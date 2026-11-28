@@ -10,6 +10,10 @@ const columns = 'id,sku,name,category,color,material,priceCents,stock,descriptio
 const csvRow = productInputSchema.omit({ imageAssetId: true }).extend({
   priceCents: z.string().trim().min(1, '售价不能为空').pipe(z.coerce.number<string>().int().min(0).max(100_000_000)),
   stock: z.string().trim().min(1, '库存不能为空').pipe(z.coerce.number<string>().int().min(0).max(10_000_000)),
+  // 可选资料列允许整列缺失，与模板中保留空字符串的效果一致。
+  color: z.string().trim().max(40).default(''),
+  material: z.string().trim().max(100).default(''),
+  description: z.string().trim().max(1500).default(''),
 }).strict()
 
 /** 获取本店单件商品，跨商家 ID 同样返回不存在。 */

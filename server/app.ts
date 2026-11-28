@@ -53,7 +53,8 @@ export function createApp(database: DatabaseSync, directory: string, productSear
   app.get('/api/products/template', (_request, response) => {
     response.type('text/csv; charset=utf-8').attachment('dianda-products.csv').send('\ufeffsku,name,category,color,material,priceCents,stock,description\r\n')
   })
-  const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } })
+  // defParamCharset 指定 utf8：浏览器按 UTF-8 发送文件名，默认 latin1 会把中文名解析成乱码。
+  const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 }, defParamCharset: 'utf8' })
   app.post('/api/products/import', csvUpload.single('file'), (request, response) => {
     if (!request.file) throw new HttpError(400, '请选择 CSV 商品文件')
     const result = importProducts(database, response.locals.merchant.merchantId, request.file.buffer)
@@ -61,7 +62,7 @@ export function createApp(database: DatabaseSync, directory: string, productSear
     response.json(result)
   })
   app.get('/api/assets', (_request, response) => { response.json(listAssets(database, response.locals.merchant.merchantId)) })
-  const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } })
+  const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 }, defParamCharset: 'utf8' })
   app.post('/api/assets', imageUpload.single('file'), async (request, response) => {
     if (!request.file) throw new HttpError(400, '请选择图片文件')
     const kind = z.enum(['model', 'product']).parse(request.body.kind)
@@ -85,6 +86,9 @@ export function createApp(database: DatabaseSync, directory: string, productSear
     let cursor = z.coerce.number().int().min(0).parse(request.headers['last-event-id'] ?? 0)
     response.status(200).set({ 'Content-Type': 'text/event-stream', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
     response.flushHeaders()
+    // 立即写入一行注释：开发代理只在收到首个响应体字节时才转发头部，
+    // 没有这次写入时浏览器要等待心跳才能把连接标记为已打开。
+    response.write(': connected\n\n')
     const send = () => {
       let batch = listEvents(database, merchantId, cursor)
       while (batch.length) {

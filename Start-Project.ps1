@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$NodeExecutable = "$env:USERPROFILE/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe"
 )
 
