@@ -28,12 +28,20 @@ export const assetSchema = z.object({
   kind: z.enum(['model', 'product', 'result']), width: z.number().int().positive(), height: z.number().int().positive(),
   size: z.number().int().positive(), createdAt: z.string(),
 })
+/** 支持的生成画幅：竖版海报、方形社群图、竖屏封面与横版展示。 */
+export const generationRatioSchema = z.enum(['3:4', '1:1', '9:16', '16:9'])
+export type GenerationRatio = z.infer<typeof generationRatioSchema>
+/** 每个画幅的展示名称，用于提示词与界面。 */
+export const generationRatioLabels: Record<GenerationRatio, string> = { '3:4': '竖版 3:4', '1:1': '方形 1:1', '9:16': '竖屏 9:16', '16:9': '横版 16:9' }
+
 /** 生图任务使用当前商家的商品和素材，重复请求使用同一幂等标识。 */
 export const generationInputSchema = z.object({
   requestKey: z.uuid(), productId: z.uuid(), productVersion: z.number().int().positive(),
   modelAssetId: z.uuid(), productAssetId: z.uuid(),
   scene: z.string().trim().min(1).max(500), style: z.string().trim().min(1).max(200),
-  instructions: z.string().trim().max(2000), ratio: z.literal('3:4'),
+  instructions: z.string().trim().max(2000), ratio: generationRatioSchema,
+  /** 一次任务生成的候选数量，串行逐张生成，失败不影响已完成的候选。 */
+  candidates: z.number().int().min(1).max(4).default(1),
   planId: z.uuid().optional(),
 })
 /** 任务状态来自持久化记录，不使用估算进度。 */

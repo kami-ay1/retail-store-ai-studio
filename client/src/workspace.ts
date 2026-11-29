@@ -20,7 +20,7 @@ export const useWorkspace = defineStore('workspace', () => {
   /** 正在拖动的素材库图片编号，为空时页面不接管拖放。 */
   const draggingAssetId = ref<string | null>(null)
   const activeGenerationId = ref<string | null>(null)
-  const draft = reactive<{ productId: string; modelAssetId: string | null; productAssetId: string | null; scene: string; style: string; instructions: string }>({ productId: '', modelAssetId: null, productAssetId: null, scene: '自然光的日常通勤场景', style: '简洁真实的电商摄影', instructions: '' })
+  const draft = reactive<{ productId: string; modelAssetId: string | null; productAssetId: string | null; scene: string; style: string; instructions: string; ratio: '3:4' | '1:1' | '9:16' | '16:9'; candidates: number }>({ productId: '', modelAssetId: null, productAssetId: null, scene: '自然光的日常通勤场景', style: '简洁真实的电商摄影', instructions: '', ratio: '3:4', candidates: 1 })
   let scope = 0
   let events: EventSource | undefined
   const entityVersions = new Map<string, number>()
@@ -96,7 +96,7 @@ export const useWorkspace = defineStore('workspace', () => {
     events?.close(); events = undefined; connected.value = false
     session.value = null; products.value = []; assets.value = []; generations.value = []; agentRuns.value = []; adoptedPlanId.value = null; activeGenerationId.value = null
     searchStatus.value = null
-    draft.productId = ''; draft.modelAssetId = null; draft.productAssetId = null
+    draft.productId = ''; draft.modelAssetId = null; draft.productAssetId = null; draft.ratio = '3:4'; draft.candidates = 1
     entityVersions.clear()
   }
 

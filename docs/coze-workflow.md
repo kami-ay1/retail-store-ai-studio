@@ -13,14 +13,15 @@
 | model_image | Image | 是 | 模特图片 |
 | product_image | Image | 是 | 商品图片 |
 | prompt | String | 是 | 由实际商品资料、场景和商家要求构成的完整提示词 |
+| ratio | String | 是 | 生成画幅：`3:4` / `1:1` / `9:16` / `16:9`，提示词中也会包含同一画幅描述 |
 
-Node.js 服务先调用 Coze 官方文件上传 API，再以 `{"file_id":"..."}` 的 JSON 字符串形式传入两个 Image 参数。
+Node.js 服务先调用 Coze 官方文件上传 API，再以 `{"file_id":"..."}` 的 JSON 字符串形式传入两个 Image 参数。每次任务按商家选择的候选数量串行运行多次工作流，参考图只上传一次。
 
 ## 图像生成节点
 
 - 模型：当前配置为 Seedream 5.0 Lite。
-- 比例：3:4，1728 × 2304。
-- 图片数量：1。
+- 比例：绑定 `开始.ratio`，对应 Seedream 的输出尺寸。
+- 图片数量：1（多候选由业务服务串行多次运行实现，便于逐张保存与部分失败容忍）。
 - 参考图 1：`开始.model_image`。
 - 参考图 2：`开始.product_image`。
 - 输入变量 `prompt`：绑定 `开始.prompt`。

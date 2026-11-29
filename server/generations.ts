@@ -3,17 +3,17 @@ import { createReadStream } from 'node:fs'
 import { resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import { generationInputSchema, generationSchema, planSchema, type GenerationInput, type Product } from '../shared/contracts.ts'
+import { generationInputSchema, generationSchema, generationRatioLabels, planSchema, type GenerationInput, type Product } from '../shared/contracts.ts'
 import { getProduct } from './catalog.ts'
 import { getAsset, saveGeneratedImage } from './assets.ts'
 import { appendEvent } from './database.ts'
 import { getCozeClient, runImageWorkflow } from './coze.ts'
 import { HttpError } from './errors.ts'
 
-/** 生成提示词包含数据库中的商品快照，用户要求与商品资料分别标记。 */
+/** 生成提示词包含数据库中的商品快照、所选画幅，用户要求与商品资料分别标记。 */
 export function composeImagePrompt(product: Product, input: GenerationInput) {
   return [
-    '生成一张真实服饰商品搭配展示图，竖版 3:4。',
+    `生成一张真实服饰商品搭配展示图，${generationRatioLabels[input.ratio]}。`,
     '参考图1是模特图，保留人物身份、自然肤色和面部特征。参考图2是商品图，将该商品自然穿搭到模特身上。',
     '保留商品的颜色、图案、面料纹理和主要版型，避免添加商品图中不存在的装饰。',
     `使用场景：${input.scene}`, `视觉风格：${input.style}`, `商家补充要求：${input.instructions || '无'}`,
@@ -112,14 +112,28 @@ export class GenerationWorker {
     const product = getAsset(this.database, merchantId, task.input.productAssetId)
     const modelFile = await client.files.upload({ file: createReadStream(resolve(this.directory, 'uploads', model.filename)) })
     const productFile = await client.files.upload({ file: createReadStream(resolve(this.directory, 'uploads', product.filename)) })
-    appendEvent(this.database, merchantId, 'generation', id, 'status', { text: '参考图已上传，正在生成搭配图' })
-    const result = await runImageWorkflow({
-      model_image: JSON.stringify({ file_id: modelFile.id }), product_image: JSON.stringify({ file_id: productFile.id }),
-      prompt: task.prompt,
-    }, text => appendEvent(this.database, merchantId, 'generation', id, 'status', { text }))
-    const image = await saveGeneratedImage(this.database, this.directory, merchantId, result.image_url, id)
+    // 候选逐张生成：参考图只上传一次，单张失败不影响已完成的候选。
+    const collected: string[] = []
+    for (let index = 0; index < task.input.candidates; index += 1) {
+      if (task.input.candidates > 1) appendEvent(this.database, merchantId, 'generation', id, 'status', { text: `正在生成第 ${index + 1}/${task.input.candidates} 张搭配图` })
+      try {
+        const result = await runImageWorkflow({
+          model_image: JSON.stringify({ file_id: modelFile.id }), product_image: JSON.stringify({ file_id: productFile.id }),
+          prompt: task.prompt, ratio: task.input.ratio,
+        }, text => appendEvent(this.database, merchantId, 'generation', id, 'status', { text }))
+        const image = await saveGeneratedImage(this.database, this.directory, merchantId, result.image_url, id)
+        collected.push(image.id)
+        // 每完成一张立即持久化，服务中断时商家仍能看到已完成的候选。
+        this.database.prepare('UPDATE generations SET resultAssetIds=?,updatedAt=? WHERE id=?')
+          .run(JSON.stringify(collected), new Date().toISOString(), id)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '生成服务发生未知错误'
+        if (!collected.length) throw error
+        appendEvent(this.database, merchantId, 'generation', id, 'error', { text: `第 ${index + 1} 张候选生成失败：${message}` })
+      }
+    }
     this.database.prepare("UPDATE generations SET status='succeeded',resultAssetIds=?,updatedAt=? WHERE id=?")
-      .run(JSON.stringify([image.id]), new Date().toISOString(), id)
-    appendEvent(this.database, merchantId, 'generation', id, 'status', { status: 'succeeded', text: '搭配图已生成并保存' })
+      .run(JSON.stringify(collected), new Date().toISOString(), id)
+    appendEvent(this.database, merchantId, 'generation', id, 'status', { status: 'succeeded', text: `搭配图已生成并保存，共 ${collected.length} 张候选` })
   }
 }
