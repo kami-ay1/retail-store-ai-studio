@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { ArrowDownToLine, ArrowRight, Check, FileText, LoaderCircle, ScanLine, Sparkles } from 'lucide-vue-next'
 import { generationSchema } from '../../../shared/contracts.ts'
 import { useWorkspace } from '../workspace.ts'
-import { assetUrl, requestApi } from '../api.ts'
+import { ApiError, assetUrl, requestApi } from '../api.ts'
 import UploadCard from './UploadCard.vue'
 import AgentPanel from './AgentPanel.vue'
 import ModalShell from './ModalShell.vue'
@@ -22,15 +22,23 @@ function chooseProduct(event: Event) {
 async function generate() {
   if (!product.value || !canGenerate.value) return
   busy.value = true
-  const result = await requestApi('/generations', generationSchema, { method: 'POST', body: JSON.stringify({
-    requestKey, productId: product.value.id, productVersion: product.value.version, modelAssetId: workspace.draft.modelAssetId,
-    productAssetId: workspace.draft.productAssetId, scene: workspace.draft.scene, style: workspace.draft.style, instructions: workspace.draft.instructions,
-    ratio: '3:4', ...(workspace.adoptedPlanId ? { planId: workspace.adoptedPlanId } : {}),
-  }) }).finally(() => { busy.value = false })
-  workspace.activeGenerationId = result.id
-  const existing = workspace.generations.find(item => item.id === result.id)
-  if (!existing || existing.updatedAt <= result.updatedAt) workspace.generations = [result, ...workspace.generations.filter(item => item.id !== result.id)]
-  requestKey = crypto.randomUUID()
+  try {
+    const result = await requestApi('/generations', generationSchema, { method: 'POST', body: JSON.stringify({
+      requestKey, productId: product.value.id, productVersion: product.value.version, modelAssetId: workspace.draft.modelAssetId,
+      productAssetId: workspace.draft.productAssetId, scene: workspace.draft.scene, style: workspace.draft.style, instructions: workspace.draft.instructions,
+      ratio: '3:4', ...(workspace.adoptedPlanId ? { planId: workspace.adoptedPlanId } : {}),
+    }) })
+    workspace.activeGenerationId = result.id
+    const existing = workspace.generations.find(item => item.id === result.id)
+    if (!existing || existing.updatedAt <= result.updatedAt) workspace.generations = [result, ...workspace.generations.filter(item => item.id !== result.id)]
+  } catch (error) {
+    // 服务端明确拒绝时没有创建任务，轮换幂等标识，
+    // 避免修正参数后重试仍命中旧键返回“已用于另一组参数”。
+    if (error instanceof ApiError) requestKey = crypto.randomUUID()
+    throw error
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
