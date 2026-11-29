@@ -2,19 +2,33 @@ import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import { parse } from 'csv-parse/sync'
-import { z } from 'zod'
+import { z, ZodError } from 'zod'
 import { productInputSchema, productSchema, searchProductsSchema } from '../shared/contracts.ts'
 import { HttpError } from './errors.ts'
 
 const columns = 'id,sku,name,category,color,material,priceCents,stock,description,imageAssetId,version,updatedAt'
 const csvRow = productInputSchema.omit({ imageAssetId: true }).extend({
-  priceCents: z.string().trim().min(1, '售价不能为空').pipe(z.coerce.number<string>().int().min(0).max(100_000_000)),
-  stock: z.string().trim().min(1, '库存不能为空').pipe(z.coerce.number<string>().int().min(0).max(10_000_000)),
+  sku: z.string({ error: '缺少商品编码列' }).trim().min(1, '商品编码不能为空'),
+  name: z.string({ error: '缺少商品名称列' }).trim().min(1, '商品名称不能为空'),
+  category: z.string({ error: '缺少品类列' }).trim().min(1, '品类不能为空'),
+  priceCents: z.string({ error: '缺少售价列' }).trim().min(1, '售价不能为空')
+    .pipe(z.coerce.number<string>({ error: '售价必须是有效数字' }).int('售价必须是整数').min(0, '售价不能是负数').max(100_000_000, '售价超出上限')),
+  stock: z.string({ error: '缺少库存列' }).trim().min(1, '库存不能为空')
+    .pipe(z.coerce.number<string>({ error: '库存必须是有效数字' }).int('库存必须是整数').min(0, '库存不能是负数').max(10_000_000, '库存超出上限')),
   // 可选资料列允许整列缺失，与模板中保留空字符串的效果一致。
-  color: z.string().trim().max(40).default(''),
-  material: z.string().trim().max(100).default(''),
-  description: z.string().trim().max(1500).default(''),
+  color: z.string({ error: '颜色列内容无效' }).trim().max(40, '颜色最长 40 个字符').default(''),
+  material: z.string({ error: '材质列内容无效' }).trim().max(100, '材质最长 100 个字符').default(''),
+  description: z.string({ error: '商品描述列内容无效' }).trim().max(1500, '商品描述最长 1500 个字符').default(''),
 }).strict()
+
+/** 校验错误按 CSV 行号组织，直接指出需要修正的位置。 */
+function csvValidationMessage(error: ZodError) {
+  return error.issues.map(issue => {
+    const [row, ...field] = issue.path
+    const position = /^\d+$/.test(String(row)) ? `第 ${Number(row) + 1} 行` : 'CSV'
+    return `${position}${field.length ? ` ${field.join('.')}` : ''}：${issue.message}`
+  }).join('；')
+}
 
 /** 获取本店单件商品，跨商家 ID 同样返回不存在。 */
 export function getProduct(database: DatabaseSync, merchantId: string, productId: string) {
@@ -66,8 +80,14 @@ export function saveProduct(database: DatabaseSync, merchantId: string, value: u
 /** 使用成熟 CSV 库解析格式，校验完整文件后在同一事务中导入商品资料。 */
 export function importProducts(database: DatabaseSync, merchantId: string, content: Buffer) {
   if (!isUtf8(content)) throw new HttpError(400, 'CSV 必须使用 UTF-8 编码，请从表格软件另存为 CSV UTF-8')
-  const rows = z.array(csvRow).min(1, 'CSV 中没有商品记录').max(2000, '一次最多导入 2000 条商品')
-    .parse(parse(content, { columns: true, bom: true, skip_empty_lines: true, trim: true }))
+  let rows: Array<{ sku: string; name: string; category: string; color: string; material: string; priceCents: number; stock: number; description: string }>
+  try {
+    rows = z.array(csvRow).min(1, 'CSV 中没有商品记录').max(2000, '一次最多导入 2000 条商品')
+      .parse(parse(content, { columns: true, bom: true, skip_empty_lines: true, trim: true }))
+  } catch (error) {
+    if (error instanceof ZodError) throw new HttpError(400, `CSV 校验失败：${csvValidationMessage(error)}`)
+    throw error
+  }
   if (new Set(rows.map(row => row.sku)).size !== rows.length) throw new HttpError(400, 'CSV 内存在重复商品编码，请修正后导入')
   const now = new Date().toISOString()
   const statement = database.prepare(`INSERT INTO products(id,merchantId,sku,name,category,color,material,priceCents,stock,description,imageAssetId,version,updatedAt)
