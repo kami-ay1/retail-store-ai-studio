@@ -22,6 +22,8 @@ export const productInputSchema = z.object({
 })
 /** API 返回的商品保留服务端版本，生成前核对商品是否发生变更。 */
 export const productSchema = productInputSchema.extend({ id: z.uuid(), version: z.number().int().positive(), updatedAt: z.string() })
+/** 批量按商品编码关联图片的结果。 */
+export const productImagesAttachResultSchema = z.object({ matched: z.number().int().nonnegative() })
 /** 所有素材均由实际上传创建。 */
 export const assetSchema = z.object({
   id: z.uuid(), name: z.string(), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),

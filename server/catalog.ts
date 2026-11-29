@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
 import { parse } from 'csv-parse/sync'
 import { z, ZodError } from 'zod'
+import sharp from 'sharp'
 import { productInputSchema, productSchema, searchProductsSchema } from '../shared/contracts.ts'
+import { saveAsset } from './assets.ts'
 import { HttpError } from './errors.ts'
 
 const columns = 'id,sku,name,category,color,material,priceCents,stock,description,imageAssetId,version,updatedAt'
@@ -104,4 +106,51 @@ export function importProducts(database: DatabaseSync, merchantId: string, conte
     if (database.isTransaction) database.exec('ROLLBACK')
   }
   return { imported: rows.length }
+}
+
+/** 批量按文件名关联商品图片：文件名去掉扩展名后必须匹配本店商品编码。 */
+export async function attachProductImages(database: DatabaseSync, merchantId: string, directory: string,
+  files: Array<{ originalname: string; buffer: Buffer }>) {
+  if (!files.length) throw new HttpError(400, '请选择以商品编码命名的图片文件')
+  const resolved = files.map(file => ({ file, sku: file.originalname.replace(/\.[^.]+$/, '').trim() }))
+  const missing: string[] = []
+  const matched = new Map<string, { originalname: string; buffer: Buffer }>()
+  for (const { file, sku } of resolved) {
+    if (!sku) throw new HttpError(400, `文件名 ${file.originalname} 无法解析商品编码，请以“编码.扩展名”命名，例如 SK-100.png`)
+    if (matched.has(sku)) throw new HttpError(400, `商品编码 ${sku} 对应了多个文件：${matched.get(sku)!.originalname} 与 ${file.originalname}`)
+    const exists = database.prepare('SELECT id FROM products WHERE merchantId=? AND sku=?').get(merchantId, sku)
+    if (!exists) missing.push(file.originalname)
+    else matched.set(sku, file)
+  }
+  if (missing.length) throw new HttpError(400, `以下文件未匹配到本店商品编码：${missing.join('、')}`)
+  // 先完整校验全部图片内容，再保存素材，最后在同一事务中更新商品主图。
+  for (const { originalname, buffer } of matched.values()) {
+    let metadata
+    try {
+      metadata = await sharp(buffer, { limitInputPixels: 24_000_000 }).metadata()
+    } catch {
+      throw new HttpError(400, `图片 ${originalname} 无法读取，请检查文件是否损坏`)
+    }
+    const format = z.enum(['jpeg', 'png', 'webp']).safeParse(metadata.format)
+    if (!format.success) throw new HttpError(400, `图片 ${originalname} 格式不支持，请使用 JPG、PNG 或 WebP`)
+    if (!metadata.width || !metadata.height || metadata.width < 128 || metadata.height < 128) throw new HttpError(400, `图片 ${originalname} 宽高需要至少 128 像素`)
+  }
+  const attached: Array<{ sku: string; assetId: string }> = []
+  for (const [sku, file] of matched) {
+    const asset = await saveAsset(database, directory, merchantId, 'product', file.originalname, file.buffer)
+    attached.push({ sku, assetId: asset.id })
+  }
+  const now = new Date().toISOString()
+  database.exec('BEGIN IMMEDIATE')
+  try {
+    for (const item of attached) {
+      const result = database.prepare('UPDATE products SET imageAssetId=?, version=version+1, updatedAt=? WHERE merchantId=? AND sku=?')
+        .run(item.assetId, now, merchantId, item.sku)
+      if (result.changes !== 1) throw new HttpError(409, `商品 ${item.sku} 已被修改或不存在，请刷新后重试`)
+    }
+    database.exec('COMMIT')
+  } finally {
+    if (database.isTransaction) database.exec('ROLLBACK')
+  }
+  return { matched: attached.length }
 }

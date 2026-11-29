@@ -7,7 +7,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { resolve } from 'node:path'
 import { config, integrationStatus, projectRoot } from './config.ts'
 import { login, logout, readSession, register, requireMerchant } from './auth.ts'
-import { listProducts, saveProduct, importProducts } from './catalog.ts'
+import { listProducts, saveProduct, importProducts, attachProductImages } from './catalog.ts'
 import { getAsset, listAssets, saveAsset } from './assets.ts'
 import { createGeneration, getGeneration, listGenerations } from './generations.ts'
 import { getAgentRun, listAgentRuns, startAgentRun } from './agent.ts'
@@ -60,6 +60,15 @@ export function createApp(database: DatabaseSync, directory: string, productSear
     const result = importProducts(database, response.locals.merchant.merchantId, request.file.buffer)
     productSearch.wake()
     response.json(result)
+  })
+  // 批量关联商品图：文件名使用商品编码命名，一次最多 50 张。
+  const batchImageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 50 }, defParamCharset: 'utf8' })
+  app.post('/api/products/images', batchImageUpload.array('files', 50), async (request, response) => {
+    const files = request.files as Express.Multer.File[] | undefined
+    if (!files?.length) throw new HttpError(400, '请选择以商品编码命名的图片文件')
+    const result = await attachProductImages(database, response.locals.merchant.merchantId, directory, files)
+    productSearch.wake()
+    response.status(201).json(result)
   })
   app.get('/api/assets', (_request, response) => { response.json(listAssets(database, response.locals.merchant.merchantId)) })
   const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 }, defParamCharset: 'utf8' })
