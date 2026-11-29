@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { ArrowDownToLine, ArrowRight, Check, FileText, LoaderCircle, ScanLine, Sparkles } from 'lucide-vue-next'
-import { generationRatioLabels, generationRatioSchema, generationSchema, type GenerationRatio } from '../../../shared/contracts.ts'
+import { computed, reactive, ref, watch } from 'vue'
+import { ArrowDownToLine, ArrowRight, Check, FileText, LoaderCircle, ScanLine, Sparkles, Tag } from 'lucide-vue-next'
+import { z } from 'zod'
+import { assetSchema, decorateInputSchema, generationRatioLabels, generationRatioSchema, generationSchema, type GenerationRatio } from '../../../shared/contracts.ts'
 import { useWorkspace } from '../workspace.ts'
 import { ApiError, assetUrl, requestApi } from '../api.ts'
+import { notifySuccess } from '../notifications.ts'
 import UploadCard from './UploadCard.vue'
 import AgentPanel from './AgentPanel.vue'
 import ModalShell from './ModalShell.vue'
 const workspace = useWorkspace(), busy = ref(false), showPrompt = ref(false)
+const decorateOpen = ref(false), decorateBusy = ref(false), decorateResult = ref<z.output<typeof assetSchema> | null>(null)
+const decorateForm = reactive({ labelText: '', watermarkText: '', size: 'original' as 'original' | 'square' | 'portrait' })
 const product = computed(() => workspace.products.find(item => item.id === workspace.draft.productId))
 const task = computed(() => workspace.generations.find(item => item.id === workspace.activeGenerationId) ?? workspace.generations[0])
 const canGenerate = computed(() => workspace.integration.imageReady && product.value && product.value.stock > 0 && workspace.draft.modelAssetId && workspace.draft.productAssetId && workspace.draft.scene.trim() && workspace.draft.style.trim() && !busy.value)
@@ -45,6 +49,27 @@ async function generate() {
     busy.value = false
   }
 }
+
+/** 打开营销标注弹窗：价格标签默认使用商品售价，水印默认门店名称。 */
+function openDecorate() {
+  if (!task.value?.resultAssetIds.length) return
+  decorateForm.labelText = `¥${(task.value.product.priceCents / 100).toFixed(2).replace(/\.00$/, '')}`
+  decorateForm.watermarkText = workspace.session?.merchantName ?? ''
+  decorateForm.size = 'original'
+  decorateResult.value = null
+  decorateOpen.value = true
+}
+
+async function submitDecorate() {
+  if (!activeAssetId.value) return
+  decorateBusy.value = true
+  const result = await requestApi('/assets/decorate', assetSchema, { method: 'POST', body: JSON.stringify({
+    ...decorateInputSchema.parse({ sourceAssetId: activeAssetId.value, labelText: decorateForm.labelText, watermarkText: decorateForm.watermarkText, size: decorateForm.size }),
+  }) }).finally(() => { decorateBusy.value = false })
+  workspace.assets = [result, ...workspace.assets]
+  decorateResult.value = result
+  notifySuccess('营销图已保存到创作素材')
+}
 </script>
 
 <template>
@@ -74,11 +99,27 @@ async function generate() {
       <div v-if="resultAssetIds.length > 1" class="result-thumbs" role="tablist" aria-label="候选结果切换">
         <button v-for="(assetId, index) in resultAssetIds" :key="assetId" role="tab" :aria-selected="index === activeResultIndex" :aria-label="`查看第 ${index + 1} 张候选`" :class="{ active: index === activeResultIndex }" @click="activeResultIndex = index"><img :src="assetUrl(assetId)" alt="" /></button>
       </div>
-      <div class="preview-footer"><div><span>{{ task ? task.product.name : '留白，等待灵感' }}</span><small>{{ task ? new Date(task.createdAt).toLocaleString('zh-CN') : '真实生成结果将在这里展示' }}<template v-if="resultAssetIds.length > 1"> · 共 {{ resultAssetIds.length }} 张候选</template></small></div><div v-if="task" class="preview-actions"><button class="icon-button" aria-label="查看生成资料与提示词" @click="showPrompt = true"><FileText :size="17" /></button><a v-if="activeAssetId" class="icon-button" aria-label="下载生成图片" :href="`${assetUrl(activeAssetId)}?download=1`" download><ArrowDownToLine :size="17" /></a></div></div>
+      <div class="preview-footer"><div><span>{{ task ? task.product.name : '留白，等待灵感' }}</span><small>{{ task ? new Date(task.createdAt).toLocaleString('zh-CN') : '真实生成结果将在这里展示' }}<template v-if="resultAssetIds.length > 1"> · 共 {{ resultAssetIds.length }} 张候选</template></small></div><div v-if="task" class="preview-actions"><button class="icon-button" aria-label="查看生成资料与提示词" @click="showPrompt = true"><FileText :size="17" /></button><button v-if="task.status === 'succeeded' && activeAssetId" class="icon-button" aria-label="制作营销图" @click="openDecorate"><Tag :size="17" /></button><a v-if="activeAssetId" class="icon-button" aria-label="下载生成图片" :href="`${assetUrl(activeAssetId)}?download=1`" download><ArrowDownToLine :size="17" /></a></div></div>
     </section>
   </div>
   <AgentPanel />
   <ModalShell :open="showPrompt" title="本次生成使用的商品资料与提示词" wide @close="showPrompt = false"><template v-if="task"><p class="muted">商品编码 {{ task.product.sku }} · 资料版本 {{ task.product.version }}</p><pre class="prompt-content">{{ task.prompt }}</pre></template></ModalShell>
+  <ModalShell :open="decorateOpen" title="制作营销图" @close="decorateOpen = false">
+    <template v-if="decorateResult">
+      <p class="muted">营销图已保存到创作素材，可直接下载使用。</p>
+      <img class="decorate-preview" :src="assetUrl(decorateResult.id)" :alt="decorateResult.name" />
+      <div class="modal-footer"><a class="button button-plain" :href="`${assetUrl(decorateResult.id)}?download=1`" download><ArrowDownToLine :size="15" />下载营销图</a><button class="button button-dark" type="button" @click="decorateOpen = false">完成</button></div>
+    </template>
+    <template v-else>
+      <p class="muted">在生成结果上添加价格标签、门店水印，或导出为社群常用尺寸。</p>
+      <div class="decorate-form">
+        <label class="field-label">价格标签<input v-model="decorateForm.labelText" maxlength="30" placeholder="例如 ¥199，留空则不添加" /></label>
+        <label class="field-label">门店水印<input v-model="decorateForm.watermarkText" maxlength="30" placeholder="例如门店名称，留空则不添加" /></label>
+        <label class="field-label">导出尺寸<select v-model="decorateForm.size"><option value="original">保持原图比例</option><option value="square">方形 1:1 · 朋友圈</option><option value="portrait">竖屏 9:16 · 视频封面</option></select></label>
+      </div>
+      <div class="modal-footer"><button class="button button-plain" type="button" @click="decorateOpen = false">取消</button><button class="button button-dark" :disabled="decorateBusy" @click="submitDecorate"><LoaderCircle v-if="decorateBusy" class="spin" :size="15" />{{ decorateBusy ? '正在制作' : '生成营销图' }}</button></div>
+    </template>
+  </ModalShell>
 </template>
 
 <style scoped>
@@ -91,4 +132,6 @@ async function generate() {
 .result-thumbs button { width: 56px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; cursor: pointer; background: #f0f3e9; }
 .result-thumbs button.active { border-color: #536b40; }
 .result-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.decorate-form { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.decorate-preview { display: block; max-width: 100%; max-height: 420px; margin: 12px auto 0; border-radius: 6px; border: 1px solid #e2ddcb; }
 </style>

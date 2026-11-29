@@ -24,6 +24,14 @@ export const productInputSchema = z.object({
 export const productSchema = productInputSchema.extend({ id: z.uuid(), version: z.number().int().positive(), updatedAt: z.string() })
 /** 批量按商品编码关联图片的结果。 */
 export const productImagesAttachResultSchema = z.object({ matched: z.number().int().nonnegative() })
+/** 营销标注输入：从生成结果派生带价格标签、水印和导出尺寸的营销图。 */
+export const decorateInputSchema = z.object({
+  sourceAssetId: z.uuid(),
+  labelText: z.string().trim().max(30).default(''),
+  watermarkText: z.string().trim().max(30).default(''),
+  size: z.enum(['original', 'square', 'portrait']).default('original'),
+})
+export type DecorateInput = z.infer<typeof decorateInputSchema>
 /** 所有素材均由实际上传创建。 */
 export const assetSchema = z.object({
   id: z.uuid(), name: z.string(), mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),

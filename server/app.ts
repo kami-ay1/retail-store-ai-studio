@@ -13,6 +13,7 @@ import { createGeneration, getGeneration, listGenerations } from './generations.
 import { getAgentRun, listAgentRuns, startAgentRun } from './agent.ts'
 import { changes, listEvents } from './database.ts'
 import { HttpError } from './errors.ts'
+import { decorateAsset } from './decorate.ts'
 import { ProductSearch } from './product-search.ts'
 
 /** 创建业务 HTTP 应用，测试和实际服务使用同一个实现。 */
@@ -84,6 +85,10 @@ export function createApp(database: DatabaseSync, directory: string, productSear
     if (request.query.download === '1') response.attachment(asset.name)
     // 以根目录加相对路径发送：默认数据目录 .data 带点前缀，绝对路径会被当作隐藏文件而返回 404。
     response.sendFile(asset.filename, { root: resolve(directory, 'uploads') })
+  })
+  // 从生成结果派生营销图：价格标签、店铺水印与社群尺寸。
+  app.post('/api/assets/decorate', async (request, response) => {
+    response.status(201).json(await decorateAsset(database, directory, response.locals.merchant.merchantId, request.body))
   })
   app.get('/api/generations', (_request, response) => { response.json(listGenerations(database, response.locals.merchant.merchantId)) })
   app.get('/api/generations/:id', (request, response) => { response.json(getGeneration(database, response.locals.merchant.merchantId, z.uuid().parse(request.params.id))) })
