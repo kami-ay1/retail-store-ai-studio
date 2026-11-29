@@ -30,6 +30,9 @@ function csvValidationMessage(error: ZodError) {
   }).join('；')
 }
 
+/** 关键词按字面量匹配，转义 LIKE 通配符，避免 % 和 _ 被当作模式。 */
+const likeTerm = (value: string) => value.replace(/[\\%_]/g, char => `\\${char}`)
+
 /** 获取本店单件商品，跨商家 ID 同样返回不存在。 */
 export function getProduct(database: DatabaseSync, merchantId: string, productId: string) {
   const row = database.prepare(`SELECT ${columns} FROM products WHERE merchantId=? AND id=?`).get(merchantId, productId)
@@ -40,9 +43,9 @@ export function getProduct(database: DatabaseSync, merchantId: string, productId
 /** 商品列表和 Agent 使用同一查询边界，参数不允许指定商家。 */
 export function searchProducts(database: DatabaseSync, merchantId: string, value: unknown) {
   const input = searchProductsSchema.parse(value)
-  const term = `%${input.query}%`
+  const term = `%${likeTerm(input.query)}%`
   return database.prepare(`SELECT ${columns} FROM products WHERE merchantId=?
-    AND (name LIKE ? OR sku LIKE ? OR category LIKE ? OR description LIKE ?)
+    AND (name LIKE ? ESCAPE '\\' OR sku LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')
     AND (?='' OR category=?) AND (?=0 OR stock>0) ORDER BY updatedAt DESC LIMIT ?`)
     .all(merchantId, term, term, term, term, input.category ?? '', input.category ?? '', Number(input.inStock), input.limit)
     .map(row => productSchema.parse(row))
@@ -50,8 +53,8 @@ export function searchProducts(database: DatabaseSync, merchantId: string, value
 
 /** 商家工作台读取完整商品资料，库存为零的商品仍保留记录。 */
 export function listProducts(database: DatabaseSync, merchantId: string, query: string) {
-  const term = `%${query}%`
-  return database.prepare(`SELECT ${columns} FROM products WHERE merchantId=? AND (name LIKE ? OR sku LIKE ? OR category LIKE ?) ORDER BY updatedAt DESC`)
+  const term = `%${likeTerm(query)}%`
+  return database.prepare(`SELECT ${columns} FROM products WHERE merchantId=? AND (name LIKE ? ESCAPE '\\' OR sku LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\') ORDER BY updatedAt DESC`)
     .all(merchantId, term, term, term).map(row => productSchema.parse(row))
 }
 
