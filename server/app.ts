@@ -71,7 +71,8 @@ export function createApp(database: DatabaseSync, directory: string, productSear
   app.get('/api/assets/:id/content', (request, response) => {
     const asset = getAsset(database, response.locals.merchant.merchantId, z.uuid().parse(request.params.id))
     response.type(asset.mime)
-    if (request.query.download === '1') response.attachment(`dianda-${asset.id}.${asset.mime.split('/')[1]}`)
+    // 下载时保留上传时的原文件名，Express 会按 RFC 5987 正确编码中文名。
+    if (request.query.download === '1') response.attachment(asset.name)
     // 以根目录加相对路径发送：默认数据目录 .data 带点前缀，绝对路径会被当作隐藏文件而返回 404。
     response.sendFile(asset.filename, { root: resolve(directory, 'uploads') })
   })
