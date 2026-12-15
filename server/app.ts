@@ -30,7 +30,6 @@ export function createApp(database: DatabaseSync, directory: string, productSear
     next()
   })
   app.get('/api/health', (_request, response) => { response.json({ status: 'ok' }) })
-  app.get('/openapi.yaml', (_request, response) => { response.type('application/yaml').sendFile(resolve(projectRoot, 'docs/coze-plugin.yaml')) })
   app.get('/api/auth/session', (request, response) => { response.json(readSession(database, request)) })
   app.post('/api/auth/register', async (request, response) => { response.status(201).json(await register(database, request.body, response)) })
   app.post('/api/auth/login', async (request, response) => { response.json(await login(database, request.body, response)) })

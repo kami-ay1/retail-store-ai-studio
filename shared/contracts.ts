@@ -82,10 +82,9 @@ export const agentRunSchema = z.object({
 })
 /** 当前登录账户与商家信息。 */
 export const sessionSchema = z.object({ id: z.uuid(), merchantId: z.uuid(), merchantName: z.string(), email: z.email() })
-/** 只公开连接状态，API Token 始终保留在服务端。 */
+/** 只公开连接状态与模型名称，接口密钥始终保留在服务端。 */
 export const integrationSchema = z.object({
-  imageReady: z.boolean(), agentReady: z.boolean(), workflowId: z.string().nullable(), botId: z.string().nullable(),
-  workflowPublished: z.boolean(), agentPublished: z.boolean(),
+  imageReady: z.boolean(), agentReady: z.boolean(), imageModel: z.string().nullable(), agentModel: z.string().nullable(),
 })
 /** Agent 搜索本店商品的工具参数。 */
 export const searchProductsSchema = z.object({

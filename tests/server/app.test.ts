@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { openDatabase } from '../../server/database.ts'
 import { createApp } from '../../server/app.ts'
@@ -13,9 +13,6 @@ test('真实 HTTP 注册、商品保存和商家隔离', async context => {
   const address = server.address(); assert.ok(address && typeof address !== 'string')
   const base = `http://127.0.0.1:${address.port}`
   context.after(() => { server.closeAllConnections(); server.close(); database.close() })
-  const specification = await fetch(`${base}/openapi.yaml`)
-  assert.equal(specification.status, 200)
-  assert.equal(await specification.text(), readFileSync(new URL('../../docs/coze-plugin.yaml', import.meta.url), 'utf8'))
   const register = async (email: string) => {
     const result = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchantName: '接口验收工作室', email, password: 'Acceptance-2026!' }) })
     assert.equal(result.status, 201)

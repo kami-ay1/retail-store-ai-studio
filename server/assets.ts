@@ -45,12 +45,12 @@ export function listAssets(database: DatabaseSync, merchantId: string) {
     .map(row => assetSchema.parse(row))
 }
 
-/** Coze 返回的图片只从图像服务 CDN 下载，禁止访问任意内部地址。 */
+/** 图像接口只返回地址时，从允许的图像服务域名下载，禁止访问任意内部地址。 */
 export async function saveGeneratedImage(database: DatabaseSync, directory: string, merchantId: string, url: string, taskId: string) {
   const parsed = new URL(url)
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port
       || !['byteimg.com', 'volces.com', 'volcengine.com'].some(host => parsed.hostname.endsWith(`.${host}`))) {
-    throw new HttpError(502, '图像结果未返回支持的 Coze 图片 CDN 地址')
+    throw new HttpError(502, '图像结果未返回支持的图片地址')
   }
   const response = await fetch(parsed, { redirect: 'error', signal: AbortSignal.timeout(60_000) })
   if (!response.ok) throw new HttpError(502, `生成图片下载失败（${response.status}）`)

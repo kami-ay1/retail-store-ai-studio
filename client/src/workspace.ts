@@ -12,7 +12,7 @@ export const assetDragType = 'application/x-dianda-asset'
 export const useWorkspace = defineStore('workspace', () => {
   const session = ref<MerchantSession | null>(null)
   const products = ref<Product[]>([]), assets = ref<Asset[]>([]), generations = ref<Generation[]>([]), agentRuns = ref<AgentRun[]>([])
-  const integration = ref<z.output<typeof integrationSchema>>({ imageReady: false, agentReady: false, workflowId: null, botId: null, workflowPublished: false, agentPublished: false })
+  const integration = ref<z.output<typeof integrationSchema>>({ imageReady: false, agentReady: false, imageModel: null, agentModel: null })
   const searchStatus = ref<z.output<typeof productSearchStatusSchema> | null>(null)
   const view = ref<'studio' | 'catalog' | 'library' | 'history' | 'settings'>('studio')
   const adoptedPlanId = ref<string | null>(null)
